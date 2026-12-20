@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Retouch Studio</title>
+<meta name="description" content="Chỉnh ảnh chân dung ngay trên điện thoại và máy tính: mịn da, xóa mụn, thon mặt, bóp eo, kéo chân, đổi màu tóc.">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Retouch">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+/* Bố cục kiểu app chỉnh ảnh điện thoại: ảnh tràn màn hình, thanh nhóm công cụ ở dưới,
+   chạm nhóm thì mở hàng công cụ + một thanh kéo, dưới cùng là ✕ (bỏ) và ✓ (giữ). */
+:root {
+  --bg: #000;
+  --stage: #0a0a0b;
+  --dock: #121214;
+  --raise: #1e1e22;
+  --line: #2a2a2f;
+  --fg: #f4f4f5;
+  --muted: #8e8e96;
+  --accent: #ff4f7e;
+  --accent-soft: rgba(255, 79, 126, 0.16);
+  --warn: #ffc56b;
+  --font: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 var(--font);
+  display: flex; flex-direction: column; overflow: hidden;
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+svg { display: block; }
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Thanh trên */
+.top {
+  flex: none; display: flex; align-items: center; gap: 4px; height: 52px;
+  padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px));
+}
+.top .ic { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--fg); }
+.top .ic svg { width: 22px; height: 22px; }
+.top .ic:disabled { opacity: 0.3; cursor: default; }
+.top .mid { flex: 1; display: flex; justify-content: center; gap: 6px; }
+.save { height: 34px; padding: 0 18px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 14px; }
+body:not(.has-image) .top .mid, body:not(.has-image) .save { visibility: hidden; }
+
+/* Vùng ảnh */
+.stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; background: var(--stage); cursor: grab; }
+.stage[data-tool="heal"], .stage[data-tool="erase"], .stage[data-tool="liquify"] { cursor: crosshair; }
+#viewport { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+#cv { display: block; outline: 0 solid transparent; }
+#cv.selected { outline-style: solid; outline-color: var(--accent); }
+body:not(.has-image) #viewport, body:not(.has-image) .cmp { display: none; }
+#cursor { position: absolute; left: 0; top: 0; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); pointer-events: none; }
+.cmp {
+  position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px;
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); touch-action: none;
+}
+.cmp svg { width: 22px; height: 22px; }
+.cmp[aria-pressed="true"] { background: var(--fg); color: #000; }
+.chip-float {
+  position: absolute; left: 50%; transform: translateX(-50%); top: 12px; max-width: calc(100% - 32px);
+  background: rgba(0,0,0,0.65); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  padding: 7px 14px; border-radius: 999px; font-size: 12px; text-align: center; pointer-events: none;
+}
+#status { top: auto; bottom: 12px; color: #d7d7dc; }
+#status[data-kind="busy"]::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; animation: pulse 0.9s infinite alternate; }
+#status[data-kind="warn"] { color: var(--warn); }
+@keyframes pulse { to { opacity: 0.25; } }
+#zoomVal { display: none; }
+
+/* Màn hình chưa có ảnh */
+.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px 16px; }
+body.has-image .empty { display: none; }
+.hero { width: min(380px, 100%); text-align: center; }
+.hero .logo { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 20px; background: radial-gradient(circle at 38% 35%, #ffd1dd, var(--accent) 60%, #b8234f); }
+.hero h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+.hero p { margin: 0 0 26px; color: var(--muted); font-size: 14px; }
+.open {
+  display: flex; align-items: center; justify-content: center; gap: 10px; height: 54px; border-radius: 16px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 16px; cursor: pointer;
+}
+.open svg { width: 22px; height: 22px; }
+body.dropping .open { box-shadow: 0 0 0 3px #fff; }
+.feat { margin-top: 26px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 6px; }
+.feat div { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.feat svg { width: 24px; height: 24px; color: var(--fg); }
+
+/* Thanh dưới */
+.dock { flex: none; background: var(--dock); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body:not(.has-image) .dock { display: none; }
+.cats, .tools {
+  display: flex; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+  padding-left: max(6px, env(safe-area-inset-left, 0px)); padding-right: max(6px, env(safe-area-inset-right, 0px));
+}
+.cats::-webkit-scrollbar, .tools::-webkit-scrollbar { display: none; }
+.cats { padding-block: 10px 12px; }
+.cat { flex: 1 0 68px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 4px; color: #d9d9de; font-size: 11px; white-space: nowrap; }
+.cat svg { width: 26px; height: 26px; }
+.cat:active { color: var(--accent); }
+body.sheet-open .cats { display: none; }
+.sheet { display: none; }
+body.sheet-open .sheet { display: block; }
+
+.ctrl { min-height: 76px; padding-block: 12px 6px; display: flex; flex-direction: column; gap: 12px; justify-content: center;
+  padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px)); }
+.msg { margin: 0; text-align: center; color: var(--muted); font-size: 12px; }
+.msg.warn { color: var(--warn); }
+.tools { gap: 2px; padding-block: 4px 10px; }
+.tool { flex: none; width: 68px; display: flex; flex-direction: column; align-items: center; gap: 6px; scroll-snap-align: start; }
+.tool .ring { width: 48px; height: 48px; border-radius: 50%; background: var(--raise); display: grid; place-items: center; border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
+.tool .ring svg { width: 24px; height: 24px; }
+.tool .tl { font-size: 11px; color: #c9c9cf; white-space: nowrap; }
+.tool[aria-pressed="true"] .ring { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tool[aria-pressed="true"] .tl { color: var(--accent); font-weight: 600; }
+.tool.is-auto .ring { background: linear-gradient(135deg, #ff4f7e, #ff9a5a); color: #fff; }
+.bar { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; height: 48px; border-top: 1px solid var(--line); }
+.bar button { height: 48px; display: grid; place-items: center; }
+.bar svg { width: 24px; height: 24px; }
+.bar #sheetOk { color: var(--accent); }
+.bar span { text-align: center; font-weight: 600; font-size: 14px; }
+
+/* Thanh kéo */
+.srow { display: flex; align-items: center; gap: 12px; }
+.slabel { flex: none; font-size: 12px; color: var(--muted); min-width: 48px; }
+.sld { position: relative; flex: 1; display: flex; align-items: center; gap: 12px; --p: 0; }
+.sld .val { flex: none; width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.sld .bubble {
+  position: absolute; bottom: 30px; left: calc(11px + (100% - 86px) * var(--p) / 100); transform: translateX(-50%);
+  background: var(--fg); color: #000; font-weight: 600; font-size: 12px; padding: 3px 8px; border-radius: 8px; opacity: 0; transition: opacity .12s; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.sld.dragging .bubble { opacity: 1; }
+input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 30px; background: transparent; margin: 0; touch-action: pan-x; --a: 0%; --b: 0%; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, #3a3a41 var(--a), var(--accent) var(--a), var(--accent) var(--b), #3a3a41 var(--b)); }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, #3a3a41 var(--a), var(--accent) var(--a), var(--accent) var(--b), #3a3a41 var(--b)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; margin-top: -9.5px; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
+input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 0; }
+.sld.bi::before { content: ""; position: absolute; left: calc((100% - 64px) / 2); top: 50%; width: 2px; height: 9px; transform: translate(-50%, -50%); background: #5a5a62; border-radius: 1px; pointer-events: none; }
+
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; justify-content: safe center; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; padding: 7px 14px; border-radius: 999px; background: var(--raise); font-size: 12px; white-space: nowrap; }
+.chip[aria-pressed="true"] { background: var(--fg); color: #000; font-weight: 600; }
+.seg { display: flex; justify-content: center; gap: 4px; }
+.seg button { padding: 5px 14px; border-radius: 999px; font-size: 12px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--raise); color: var(--fg); font-weight: 600; }
+.swatches { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; justify-content: safe center; padding: 3px; }
+.swatches::-webkit-scrollbar { display: none; }
+.sw { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); position: relative; overflow: hidden; cursor: pointer; }
+.sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--dock), 0 0 0 4px var(--fg); }
+.sw.custom { background: conic-gradient(#ff6b6b, #ffb86b, #ffe66b, #7be38a, #6bb8ff, #a37bff, #ff6b6b); }
+.sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.btns { display: flex; gap: 8px; justify-content: center; }
+.pill { height: 36px; padding: 0 20px; border-radius: 999px; background: var(--raise); font-weight: 500; }
+.pill.primary { background: var(--accent); color: #fff; font-weight: 600; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(170px + env(safe-area-inset-bottom, 0px)); z-index: 20;
+  background: rgba(255,255,255,0.95); color: #000; padding: 9px 16px; border-radius: 12px; font-weight: 500; font-size: 13px;
+  max-width: calc(100% - 32px); text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+}
+
+/* Máy tính: giữ bố cục như điện thoại, thanh dưới căn giữa cho gọn */
+@media (min-width: 900px) {
+  .cats, .tools { justify-content: safe center; }
+  .cat { flex: 0 0 86px; }
+  .ctrl { width: min(640px, 100%); margin-inline: auto; }
+  .bar { width: min(640px, 100%); margin-inline: auto; }
+  .top { height: 58px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <label class="ic" for="file" title="Mở ảnh khác" aria-label="Mở ảnh khác">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>
+  </label>
+  <input type="file" id="file" accept="image/*">
+  <div class="mid">
+    <button class="ic" id="btnUndo" type="button" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+    </button>
+    <button class="ic" id="btnRedo" type="button" title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg>
+    </button>
+  </div>
+  <button class="save" id="btnSave" type="button">Lưu</button>
+</header>
+
+<main class="stage" id="stage" data-tool="none">
+  <div id="viewport"><canvas id="cv" width="0" height="0"></canvas></div>
+  <div id="cursor" hidden></div>
+  <div class="chip-float" id="toolHint" hidden></div>
+  <div class="chip-float" id="status" role="status" hidden></div>
+  <span id="zoomVal"></span>
+  <button class="cmp" id="btnCompare" type="button" title="Giữ để xem ảnh gốc" aria-label="Giữ để xem ảnh gốc" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 2v20"/><path d="M12 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6z" fill="currentColor" opacity="0.35"/></svg>
+  </button>
+  <div class="empty">
+    <div class="hero">
+      <div class="logo" aria-hidden="true"></div>
+      <h1>Retouch Studio</h1>
+      <p>Làm đẹp ảnh chân dung ngay trên máy, không cần gửi ảnh lên mạng.</p>
+      <label class="open" for="file">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        Chọn ảnh
+      </label>
+      <div class="feat" id="feat"></div>
+    </div>
+  </div>
+</main>
+
+<footer class="dock">
+  <div class="sheet">
+    <div class="ctrl" id="ctrl"></div>
+    <div class="tools" id="tools"></div>
+    <div class="bar">
+      <button id="sheetCancel" type="button" aria-label="Bỏ thay đổi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <span id="sheetTitle"></span>
+      <button id="sheetOk" type="button" aria-label="Giữ thay đổi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </button>
+    </div>
+  </div>
+  <nav class="cats" id="cats" aria-label="Nhóm công cụ"></nav>
+</footer>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

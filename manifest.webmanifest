@@ -1,0 +1,16 @@
+{
+  "name": "Retouch Studio",
+  "short_name": "Retouch",
+  "description": "Chỉnh ảnh chân dung: mịn da, xóa mụn, thon mặt, bóp eo, kéo chân, đổi màu tóc.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141519",
+  "theme_color": "#141519",
+  "lang": "vi",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
