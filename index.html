@@ -98,7 +98,7 @@ body:not(.has-image) .lockbg { display: none; }
 /* nền: chính ảnh bìa phóng to, làm mờ, để lấp kín màn hình dọc lẫn ngang */
 .empty::before {
   content: ''; position: absolute; inset: -40px; z-index: -1;
-  background: url('img/hero.webp') center / cover no-repeat; filter: blur(28px) brightness(0.62) saturate(1.15);
+  background: url('img/cover-mp.webp') center / cover no-repeat; filter: blur(28px) brightness(0.62) saturate(1.15);
 }
 body.has-image .empty { display: none; }
 .hero { width: min(440px, 100%); text-align: center; }
@@ -108,7 +108,7 @@ body.has-image .empty { display: none; }
 }
 .hero .sub { margin: 0 0 18px; color: #d8ecff; font-size: 13.5px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.hero .open { background: linear-gradient(135deg, #8fdcff, #2f8fe6 55%, #1c6fd1); box-shadow: 0 8px 24px rgba(20, 110, 220, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5); width: min(100%, 50vh, 520px); margin: 0 auto; }
+.hero .open { background: linear-gradient(135deg, #fff1c4, #e9c068 45%, #b98a2e); color: #3a2706; box-shadow: 0 8px 24px rgba(120, 80, 10, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.7); width: min(100%, 50vh, 520px); margin: 0 auto; }
 .hero .feat { width: min(100%, 50vh, 520px); margin-inline: auto; }
 .hero .feat div { color: #cfe6fb; }
 @media (min-width: 900px) { .hero { width: min(560px, 100%); } }
@@ -251,7 +251,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
   <div class="empty">
     <div class="hero">
       <h1 class="sr">MP – App chỉnh ảnh siêu cute</h1>
-      <img class="cover" src="img/hero.webp" alt="MP – App chỉnh ảnh siêu cute" width="1254" height="1254" decoding="async" fetchpriority="high">
+      <img class="cover" src="img/cover-mp.webp" alt="MP – App chỉnh ảnh siêu cute" width="1254" height="1254" decoding="async" fetchpriority="high">
       <p class="sub">Làm đẹp ảnh chân dung ngay trên máy, không cần gửi ảnh lên mạng.</p>
       <label class="open" for="file">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
