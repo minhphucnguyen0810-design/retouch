@@ -509,8 +509,11 @@ function beardTarget() {
 function computeAdj() {
   const { W, H, masks } = S, n = W * H;
   const src = S.work.data, out = S.adj.data;
-  const sm = (P.smooth / 100) * 0.92, wh = P.whiten / 100;
+  const sm = (P.smooth / 100) * 0.85, wh = P.whiten / 100;
   if (sm > 0 && !S.blur) S.blur = blurRGB(S.work, Math.max(2, Math.round(S.faceW / 50)));
+  // lớp mờ rất nhẹ: phần chênh giữa ảnh và lớp này là vân da/lỗ chân lông, được giữ lại khi làm mịn
+  if (sm > 0 && (!S.blurFine || S.blurFineFor !== S.work)) { S.blurFine = blurRGB(S.work, Math.max(1, Math.round(S.faceW / 150))); S.blurFineFor = S.work; }
+  const BF = S.blurFine;
   const skin = masks && masks.skin;
   const tAmt = P.teeth / 100, teeth = masks && masks.teeth;
   const lAmt = P.lipAmt / 100, lips = masks && masks.lips;
@@ -582,10 +585,14 @@ function computeAdj() {
     const ms = skin ? skin[i] : 0;
     if (ms > 0.01) {
       if (sm > 0) {
+        // Làm mịn kiểu da thật (tách tần số): làm đều các mảng loang, vết thâm, sần ở cỡ vừa,
+        // nhưng giữ lại vân da nhỏ (lỗ chân lông) nên da không bị bệt, mờ như sương.
         const br = BR[0][i], bg = BR[1][i], bb = BR[2][i];
         const diff = Math.abs((r + g + b) - (br + bg + bb)) / 765;
         const k = sm * ms * (1 - smoothstep(0.05, 0.17, diff));
-        r += (br - r) * k; g += (bg - g) * k; b += (bb - b) * k;
+        const keep = 0.9 - 0.2 * sm; // mức giữ vân da: 90% khi nhẹ, ~75% khi mạnh nhất
+        const dr = (r - BF[0][i]) * keep, dg = (g - BF[1][i]) * keep, db = (b - BF[2][i]) * keep;
+        r += (br + dr - r) * k; g += (bg + dg - g) * k; b += (bb + db - b) * k;
       }
       if (wh > 0) {
         // Làm sáng da kiểu tự nhiên: tăng độ sáng theo đường cong, giữ nguyên độ hồng hào,
@@ -947,22 +954,62 @@ function computeField() {
   else { S.FX.fill(0); S.FY.fill(0); S.fieldEmpty = true; }
   S.faces.forEach(faceOps);
   if (S.pose) bodyOps(S.pose);
-  // khung bao vùng thật sự bị dời (để khóa nền và vẽ chỉ tính lại phần đó)
+  // khung bao vùng thật sự bị dời (để khi vẽ chỉ tính lại phần đó).
+  // Khóa nền không làm ở đây nữa: khi vẽ, người đã chỉnh được đặt lên phông nền gốc đứng yên (xem render).
   findFieldBox();
-  // Khóa nền: chỉ người được dời, phông nền đứng yên (không bị cong khi thon mặt, bóp eo, kéo tay)
-  if (P.lockBg && S.person && S.fieldBox) {
-    // vùng người nới rộng nhẹ ra ngoài viền, để mép mặt/người chuyển mượt, không bị rách hay lằn
-    if (S.lockFor !== S.person) {
-      const b = blurPlane(S.person, W, H, Math.max(3, Math.round(S.maxSide * 0.018)), 2);
-      const L = new Float32Array(n);
-      for (let i = 0; i < n; i++) L[i] = Math.max(smoothstep(0.4, 0.6, S.person[i]), smoothstep(0.04, 0.45, b[i]));
-      S.lockMask = L; S.lockFor = S.person;
-    }
-    const L = S.lockMask, FX = S.FX, FY = S.FY, [x0, y0, x1, y1] = S.fieldBox;
-    for (let y = y0; y <= y1; y++) for (let i = y * W + x0, e = y * W + x1; i <= e; i++) if (L[i] < 1) { FX[i] *= L[i]; FY[i] *= L[i]; }
-    findFieldBox();
-  }
   computeBands();
+}
+
+// Phông nền "sạch" để khóa nền: lấy ảnh gốc, xóa người đi rồi lấp bằng màu nền xung quanh
+// (kéo-đẩy theo tầng: lấp từ mép vào, mượt và nhanh). Chỉ dùng ở chỗ người bị thu vào để lộ nền.
+function bgPlate() {
+  if (S.plateFor === S.work && S.platePerson === S.person) return S.plate;
+  const { W, H } = S, n = W * H, d = S.work.data, P0 = S.person;
+  const pb = blurPlane(P0, W, H, Math.max(2, Math.round(S.maxSide * 0.006)), 2);
+  // các tầng: tổng màu đã nhân trọng số + trọng số (trọng số ≤ 1)
+  let w = W, h = H;
+  let R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), Wt = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const a = 1 - smoothstep(0.04, 0.25, Math.max(P0[i], pb[i] * 1.6));
+    Wt[i] = a; R[i] = d[j] * a; G[i] = d[j + 1] * a; B[i] = d[j + 2] * a;
+  }
+  const levels = [{ w, h, R, G, B, Wt }];
+  while (w > 4 || h > 4) {
+    const nw = Math.max(1, (w + 1) >> 1), nh = Math.max(1, (h + 1) >> 1), m = nw * nh;
+    const R2 = new Float32Array(m), G2 = new Float32Array(m), B2 = new Float32Array(m), W2 = new Float32Array(m);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = y * w + x, t = (y >> 1) * nw + (x >> 1);
+      R2[t] += R[s]; G2[t] += G[s]; B2[t] += B[s]; W2[t] += Wt[s];
+    }
+    for (let t = 0; t < m; t++) if (W2[t] > 1) { const k = 1 / W2[t]; R2[t] *= k; G2[t] *= k; B2[t] *= k; W2[t] = 1; }
+    w = nw; h = nh; R = R2; G = G2; B = B2; Wt = W2;
+    levels.push({ w, h, R, G, B, Wt });
+  }
+  // tầng trên cùng: màu = tổng / trọng số
+  let top = levels[levels.length - 1];
+  let CR = new Float32Array(top.w * top.h), CG = new Float32Array(CR.length), CB = new Float32Array(CR.length);
+  for (let t = 0; t < CR.length; t++) { const k = top.Wt[t] > 1e-6 ? 1 / top.Wt[t] : 0; CR[t] = top.R[t] * k; CG[t] = top.G[t] * k; CB[t] = top.B[t] * k; }
+  for (let l = levels.length - 2; l >= 0; l--) {
+    const L = levels[l], up = levels[l + 1], m = L.w * L.h;
+    const NR = new Float32Array(m), NG = new Float32Array(m), NB = new Float32Array(m);
+    for (let y = 0; y < L.h; y++) {
+      const fy = Math.min(up.h - 1, Math.max(0, (y - 0.5) / 2)), y0 = Math.min(up.h - 1, fy | 0), y1 = Math.min(up.h - 1, y0 + 1), ty = fy - y0;
+      for (let x = 0; x < L.w; x++) {
+        const fx = Math.min(up.w - 1, Math.max(0, (x - 0.5) / 2)), x0 = Math.min(up.w - 1, fx | 0), x1 = Math.min(up.w - 1, x0 + 1), tx = fx - x0;
+        const a = y0 * up.w + x0, b = y0 * up.w + x1, c = y1 * up.w + x0, e = y1 * up.w + x1;
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+        const s = y * L.w + x, k = 1 - L.Wt[s];
+        NR[s] = L.R[s] + k * (CR[a] * w00 + CR[b] * w10 + CR[c] * w01 + CR[e] * w11);
+        NG[s] = L.G[s] + k * (CG[a] * w00 + CG[b] * w10 + CG[c] * w01 + CG[e] * w11);
+        NB[s] = L.B[s] + k * (CB[a] * w00 + CB[b] * w10 + CB[c] * w01 + CB[e] * w11);
+      }
+    }
+    CR = NR; CG = NG; CB = NB;
+  }
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0, j = 0; i < n; i++, j += 4) { out[j] = CR[i]; out[j + 1] = CG[i]; out[j + 2] = CB[i]; out[j + 3] = 255; }
+  S.plate = out; S.plateFor = S.work; S.platePerson = S.person;
+  return out;
 }
 function findFieldBox() {
   const { W, H } = S;
@@ -1057,6 +1104,8 @@ function render() {
     if (!S.warped || S.warped.width !== W || S.warped.height !== H) S.warped = new ImageData(W, H);
     const A = S.adj.data, O = S.warped.data, FX = S.FX, FY = S.FY, M = maskShow;
     const empty = S.fieldEmpty;
+    // Khóa nền: người đã chỉnh được đặt lên phông nền gốc đứng yên; chỗ người thu vào để lộ ra thì lấp bằng phông nền sạch
+    const PM = !empty && P.lockBg && S.person ? S.person : null, PL = PM ? bgPlate() : null;
     // chỉ tính lại vùng bị dời; phần còn lại chép thẳng
     let X0 = 0, Y0 = 0, X1 = W - 1, Y1 = H - 1;
     if (!M && S.fieldBox) { [X0, Y0, X1, Y1] = S.fieldBox; O.set(A); }
@@ -1071,6 +1120,19 @@ function render() {
         let r = A[p00] * w00 + A[p10] * w10 + A[p01] * w01 + A[p11] * w11;
         let g = A[p00 + 1] * w00 + A[p10 + 1] * w10 + A[p01 + 1] * w01 + A[p11 + 1] * w11;
         let b = A[p00 + 2] * w00 + A[p10 + 2] * w10 + A[p01 + 2] * w01 + A[p11 + 2] * w11;
+        if (PM) {
+          const mv = Math.abs(FX[i]) + Math.abs(FY[i]);
+          if (mv > 0.15) {
+            const q = y0 * W + x0;
+            const pm = PM[q] * w00 + PM[q + 1] * w10 + PM[q + W] * w01 + PM[q + W + 1] * w11; // người tại điểm lấy mẫu
+            const pi = PM[i], bk = smoothstep(0.15, 1.2, mv) * (1 - pm);
+            if (bk > 0.002) {
+              // nền tại chỗ này: ảnh hiện tại nếu là nền, phông nền sạch nếu trước đó là người
+              const br = A[o] * (1 - pi) + PL[o] * pi, bg = A[o + 1] * (1 - pi) + PL[o + 1] * pi, bb = A[o + 2] * (1 - pi) + PL[o + 2] * pi;
+              r += (br - r) * bk; g += (bg - g) * bk; b += (bb - b) * bk;
+            }
+          }
+        }
         if (M) {
           const m = M[y0 * W + x0];
           if (m > 0) { r += (240 - r) * m * 0.55; g += (60 - g) * m * 0.55; b += (90 - b) * m * 0.55; }
