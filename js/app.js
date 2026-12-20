@@ -27,9 +27,9 @@ const DEFAULTS = {
   hairStyle: 'none', hsColor: '#1b1714', hsScale: 100, hsX: 0, hsY: 0,
   waist: 0, bodyW: 0, torsoLen: 0, legLen: 0, legStart: 0, legSlim: 0,
   shoulderW: 0, shoulderLevel: 0, arms: 0, chest: 0, neckLen: 0, neckW: 0,
-  eraseR: 30, liqR: 80, liqS: 50,
+  eraseR: 30, liqR: 80, liqS: 50, lockBg: true,
 };
-const UI_ONLY = new Set(['healR', 'sens', 'eraseR', 'liqR', 'liqS', 'ctR', 'ctOp']);
+const UI_ONLY = new Set(['healR', 'sens', 'eraseR', 'liqR', 'liqS', 'lockBg', 'ctR', 'ctOp']);
 const CT_KEYS = ['ctNose', 'ctJaw', 'ctCheek', 'ctForehead', 'ctNeck', 'ctGlow'];
 const ADJ_KEYS = new Set(['smooth', 'whiten', 'eyeColor', 'eyeAmt', 'lipColor', 'lipAmt', 'teeth', 'hairColor', 'hairAmt', 'hairLight', 'ctTone', ...CT_KEYS]);
 const OVERLAY_KEYS = new Set(['hairStyle', 'hsColor', 'hsScale', 'hsX', 'hsY']);
@@ -67,6 +67,7 @@ const CATS = [
     { id: 'chinW', label: 'Cằm nhọn', icon: 'chinW', slider: S50('chinW') },
     { id: 'forehead', label: 'Trán', icon: 'forehead', slider: S50('forehead') },
     { id: 'jowl', label: 'Xóa nọng', icon: 'jowl', slider: S01('jowl') },
+    { id: 'faceHand', label: 'Chỉnh tay', icon: 'push', brush: 'liquify', liq: 'push', preset: { liqR: 60 }, slider: { k: 'liqR', min: 10, max: 250, label: 'Kích cỡ' }, tip: 'Kéo viền mặt, cằm, má bằng tay. Muốn trả lại chỗ nào thì vào Chỉnh tay → Khôi phục.' },
     { id: 'noseLift', label: 'Nâng mũi', icon: 'nose', slider: S01('noseLift') },
     { id: 'noseW', label: 'Cánh mũi', icon: 'noseW', slider: S50('noseWidth') },
     { id: 'noseTip', label: 'Đầu mũi', icon: 'noseUp', slider: S50('noseTip') },
@@ -91,7 +92,7 @@ const CATS = [
     { id: 'lipFull', label: 'Môi dày', icon: 'lipsFull', slider: S50('lipFull') },
     { id: 'mouth', label: 'Miệng', icon: 'mouth', slider: S50('mouthWidth') },
     { id: 'teeth', label: 'Trắng răng', icon: 'tooth', slider: S01('teeth') },
-    { id: 'teethFix', label: 'Đều răng', icon: 'toothFix', brush: 'liquify', liq: 'push', preset: { liqR: 18, liqS: 35 }, subs: [{ k: 'liqR', min: 6, max: 60, label: 'Cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], tip: 'Phóng to vào miệng, đẩy nhẹ từng chiếc răng.' },
+    { id: 'teethFix', label: 'Đều răng', icon: 'toothFix', brush: 'liquify', liq: 'fine', preset: { liqR: 18 }, slider: { k: 'liqR', min: 6, max: 60, label: 'Kích cỡ' }, tip: 'Phóng to vào miệng, đẩy nhẹ từng chiếc răng.' },
   ] },
   { id: 'hair', name: 'Tóc', icon: 'hair', tools: [
     { id: 'hairColor', label: 'Màu tóc', icon: 'palette', needs: 'hair', colors: { k: 'hairColor', list: HAIR_COLORS, custom: true }, slider: S01('hairAmt', 'Độ đậm') },
@@ -116,10 +117,11 @@ const CATS = [
       buttons: [{ label: 'Bỏ vùng tô', fn: 'clearErase' }, { label: 'Xóa', fn: 'applyErase', primary: true }], tip: 'Tô lên vật cần xóa rồi bấm Xóa.' },
   ] },
   { id: 'hand', name: 'Chỉnh tay', icon: 'hand', tools: [
-    { id: 'push', label: 'Đẩy', icon: 'push', brush: 'liquify', liq: 'push', subs: [{ k: 'liqR', min: 10, max: 250, label: 'Cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], tip: 'Kéo từ ngoài vào trong để thu gọn eo, mặt, chân…' },
+    { id: 'push', label: 'Kéo hình dạng', icon: 'push', brush: 'liquify', liq: 'push', slider: { k: 'liqR', min: 10, max: 250, label: 'Kích cỡ' }, tip: 'Đặt ngón tay lên viền mặt, eo, chân rồi kéo vào trong. Phần ảnh dính theo tay.' },
+    { id: 'fine', label: 'Tinh chỉnh', icon: 'fine', brush: 'liquify', liq: 'fine', slider: { k: 'liqR', min: 10, max: 250, label: 'Kích cỡ' }, tip: 'Giống Kéo hình dạng nhưng nhẹ tay hơn, để sửa từng chút cho vừa ý.' },
     { id: 'bloat', label: 'Phình to', icon: 'bloat', brush: 'liquify', liq: 'bloat', subs: [{ k: 'liqR', min: 10, max: 250, label: 'Cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], tip: 'Giữ ngón tay trên chỗ muốn phóng to.' },
     { id: 'pucker', label: 'Thu nhỏ', icon: 'pucker', brush: 'liquify', liq: 'pucker', subs: [{ k: 'liqR', min: 10, max: 250, label: 'Cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], tip: 'Giữ ngón tay trên chỗ muốn thu nhỏ.' },
-    { id: 'restore', label: 'Khôi phục', icon: 'restore', brush: 'liquify', liq: 'restore', subs: [{ k: 'liqR', min: 10, max: 250, label: 'Cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], buttons: [{ label: 'Bỏ hết phần chỉnh tay', fn: 'resetLiquify' }], tip: 'Tô lên chỗ muốn trả về như cũ.' },
+    { id: 'restore', label: 'Khôi phục', icon: 'restore', brush: 'liquify', liq: 'restore', subs: [{ k: 'liqR', min: 10, max: 250, label: 'Kích cỡ' }, { k: 'liqS', min: 5, max: 100, label: 'Lực' }], buttons: [{ label: 'Bỏ hết phần chỉnh tay', fn: 'resetLiquify' }], tip: 'Tô lên chỗ muốn trả về như cũ.' },
   ] },
 ];
 
@@ -171,7 +173,7 @@ async function openFile(file) {
   });
   S.work = copyImage(S.src);
   S.adj = copyImage(S.src);
-  P = { ...DEFAULTS };
+  P = { ...DEFAULTS, lockBg: P.lockBg };
   S.closed = null;
   setSelected(false);
   buildSkinColorOnly();
@@ -770,6 +772,18 @@ function computeField() {
   else { S.FX.fill(0); S.FY.fill(0); S.fieldEmpty = true; }
   S.faces.forEach(faceOps);
   if (S.pose) bodyOps(S.pose);
+  // Khóa nền: chỉ người được dời, phông nền đứng yên (không bị cong khi thon mặt, bóp eo, kéo tay)
+  if (P.lockBg && S.person && !S.fieldEmpty) {
+    // vùng người nới rộng nhẹ ra ngoài viền, để mép mặt/người chuyển mượt, không bị rách hay lằn
+    if (S.lockFor !== S.person) {
+      const b = blurPlane(S.person, W, H, Math.max(3, Math.round(S.maxSide * 0.018)), 2);
+      const L = new Float32Array(n);
+      for (let i = 0; i < n; i++) L[i] = Math.max(smoothstep(0.4, 0.6, S.person[i]), smoothstep(0.04, 0.45, b[i]));
+      S.lockMask = L; S.lockFor = S.person;
+    }
+    const L = S.lockMask, FX = S.FX, FY = S.FY;
+    for (let i = 0; i < n; i++) if (L[i] < 1) { FX[i] *= L[i]; FY[i] *= L[i]; }
+  }
   computeBands();
 }
 
@@ -944,7 +958,8 @@ function brushRadius() {
 }
 function showCursor(e) {
   const r = brushRadius();
-  if (!r || !S.src || e.pointerType === 'touch') { cursor.hidden = true; return; }
+  // trên điện thoại chỉ hiện vòng tròn khi đang kéo (để thấy vùng ảnh hưởng dưới ngón tay)
+  if (!r || !S.src || (e.pointerType === 'touch' && !(gesture && gesture.type === 'tool'))) { cursor.hidden = true; return; }
   const sr = stage.getBoundingClientRect();
   const d = r * 2 * S.view.s;
   cursor.hidden = false;
@@ -954,7 +969,7 @@ function showCursor(e) {
 
 stage.addEventListener('pointerdown', (e) => {
   if (!S.src) return;
-  stage.setPointerCapture(e.pointerId);
+  try { stage.setPointerCapture(e.pointerId); } catch {}
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
     if (gesture && gesture.type === 'tool') endTool(true);
@@ -993,6 +1008,7 @@ stage.addEventListener('pointermove', (e) => {
 const up = (e) => {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
+  if (e.pointerType === 'touch') cursor.hidden = true;
   if (gesture && gesture.type === 'tool') endTool(false, e);
   if (pointers.size === 0) gesture = null;
   else if (gesture && gesture.type === 'pinch') gesture = null;
@@ -1034,7 +1050,7 @@ function startTool(e) {
     const n = S.W * S.H;
     S.MX = S.MX ? Float32Array.from(S.MX) : new Float32Array(n);
     S.MY = S.MY ? Float32Array.from(S.MY) : new Float32Array(n);
-    if (S.liqMode !== 'push') {
+    if (S.liqMode !== 'push' && S.liqMode !== 'fine') {
       liquifyAt(gesture.last, null);
       gesture.timer = setInterval(() => liquifyAt(gesture.last, null), 40);
     }
@@ -1057,7 +1073,7 @@ function moveTool(e) {
     const a = gesture.last, steps = Math.max(1, Math.ceil(Math.hypot(p.x - a.x, p.y - a.y) / (brushRadius() * 0.35)));
     for (let k = 1; k <= steps; k++) paintErase(warpToSrc(lerpP(a, p, k / steps)));
   } else if (S.tool === 'liquify') {
-    liquifyAt(p, S.liqMode === 'push' ? { x: p.x - gesture.last.x, y: p.y - gesture.last.y } : null);
+    if (S.liqMode === 'push' || S.liqMode === 'fine') pushAt(gesture.last, p, S.liqMode === 'fine' ? 0.35 : 0.9);
   }
   gesture.last = p;
 }
@@ -1139,6 +1155,44 @@ function paintErase(c) {
     const d = Math.hypot(x - c.x, y - c.y) / r;
     if (d < 1) { const i = y * W + x; M[i] = Math.max(M[i], 1 - smoothstep(0.75, 1, d)); }
   }
+  requestRender();
+}
+
+// Kéo hình dạng kiểu Hypic: phần ảnh dưới ngón tay dính theo tay (trường dời được ghép nối tiếp,
+// nên kéo dài vẫn mượt, không bị nhòe), chia nhỏ bước để không bị gập ảnh.
+function pushAt(a, b, gain) {
+  const r = brushRadius(), { W, H } = S, MX = S.MX, MY = S.MY;
+  const tx = (b.x - a.x) * gain, ty = (b.y - a.y) * gain;
+  const len = Math.hypot(tx, ty);
+  if (len < 1e-3) return;
+  const steps = Math.max(1, Math.ceil(len / (r * 0.06)));
+  const r2 = r * r;
+  for (let s = 1; s <= steps; s++) {
+    const c = { x: a.x + (b.x - a.x) * (s - 0.5) / steps, y: a.y + (b.y - a.y) * (s - 0.5) / steps };
+    const dx = tx / steps, dy = ty / steps;
+    const pad = Math.ceil(Math.hypot(dx, dy)) + 2;
+    const bx0 = Math.max(0, Math.floor(c.x - r) - pad), bx1 = Math.min(W - 1, Math.ceil(c.x + r) + pad);
+    const by0 = Math.max(0, Math.floor(c.y - r) - pad), by1 = Math.min(H - 1, Math.ceil(c.y + r) + pad);
+    const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+    if (bw < 2 || bh < 2) continue;
+    const OX = new Float32Array(bw * bh), OY = new Float32Array(bw * bh);
+    for (let y = 0; y < bh; y++) { const o = (by0 + y) * W + bx0; OX.set(MX.subarray(o, o + bw), y * bw); OY.set(MY.subarray(o, o + bw), y * bw); }
+    const x0 = Math.max(0, Math.floor(c.x - r)), x1 = Math.min(W - 1, Math.ceil(c.x + r));
+    const y0 = Math.max(0, Math.floor(c.y - r)), y1 = Math.min(H - 1, Math.ceil(c.y + r));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const d2 = ((x - c.x) ** 2 + (y - c.y) ** 2) / r2;
+      if (d2 >= 1) continue;
+      const i = y * W + x;
+      const f = (1 - d2) ** 2;
+      // giá trị mới = trường cũ tại điểm lùi lại + bước dời
+      const sx = clamp(x - dx * f - bx0, 0, bw - 1.001), sy = clamp(y - dy * f - by0, 0, bh - 1.001);
+      const ix = sx | 0, iy = sy | 0, fx = sx - ix, fy = sy - iy, k = iy * bw + ix;
+      const mx = (OX[k] * (1 - fx) + OX[k + 1] * fx) * (1 - fy) + (OX[k + bw] * (1 - fx) + OX[k + bw + 1] * fx) * fy;
+      const my = (OY[k] * (1 - fx) + OY[k + 1] * fx) * (1 - fy) + (OY[k + bw] * (1 - fx) + OY[k + bw + 1] * fx) * fy;
+      MX[i] = mx - dx * f; MY[i] = my - dy * f;
+    }
+  }
+  S.dirtyField = true;
   requestRender();
 }
 
@@ -1316,6 +1370,7 @@ function restore(sn) {
   if (sn.work !== S.work) S.blur = null;
   P = { ...sn.P }; S.work = sn.work; S.MX = sn.MX; S.MY = sn.MY; S.objMask = sn.objMask;
   S.ctShade = sn.ctShade || null; S.ctLight = sn.ctLight || null;
+  syncLock();
   S.dirtyAdj = S.dirtyField = true;
   syncUI(); requestRender();
 }
@@ -1343,6 +1398,7 @@ const ICONS = {
   vline: '<path d="M6 4c0 7.5 3 13.5 6 16 3-2.5 6-8.5 6-16"/><path d="M3 12l2 0M19 12h2M3.8 10.5L5 12l-1.2 1.5M20.2 10.5L19 12l1.2 1.5"/>',
   cheek: '<path d="M6 4c0 8 2.5 13.5 6 16 3.5-2.5 6-8 6-16"/><path d="M8 11.5c.8.4 1.5.4 2.2 0M14 11.5c.8.4 1.5.4 2.2 0"/>',
   chin: '<path d="M6 3c0 7 2.5 11.5 6 13.5 3.5-2 6-6.5 6-13.5"/><path d="M12 18.5v3M10.3 20l1.7 1.7 1.7-1.7"/>',
+  fine: '<circle cx="12" cy="12" r="7.5" stroke-dasharray="2 2.2"/><path d="M9 12h6M13 10l2 2-2 2"/>',
   faceW: '<path d="M7 4c0 8 2 13.5 5 16 3-2.5 5-8 5-16"/><path d="M2 11h3M19 11h3M3.2 9.6L2 11l1.2 1.4M20.8 9.6L22 11l-1.2 1.4"/>',
   slimLow: '<path d="M6 3c0 6 1 9 2.5 12 1 2 2.2 4 3.5 5 1.3-1 2.5-3 3.5-5C17 12 18 9 18 3"/><path d="M3 15h2.5M18.5 15H21M4.2 13.8L5.5 15l-1.3 1.2M19.8 13.8L18.5 15l1.3 1.2"/>',
   jaw: '<path d="M5 3v8c0 2 1 3.5 2.5 5L12 20l4.5-4c1.5-1.5 2.5-3 2.5-5V3"/><path d="M7.5 16L4 18.5M16.5 16l3.5 2.5"/>',
@@ -1532,6 +1588,18 @@ function renderCtrl() {
     });
     box.appendChild(r);
   }
+  if (t.toggle) {
+    const r = document.createElement('div'); r.className = 'chips side';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip switch'; b.setAttribute('aria-pressed', !!P[t.toggle.k]);
+    b.innerHTML = `<span class="knob"></span>${t.toggle.label}`;
+    b.addEventListener('click', () => {
+      P[t.toggle.k] = !P[t.toggle.k];
+      if (t.toggle.k === 'lockBg' && P.lockBg && !S.person) toast('Chưa tách được người khỏi nền trong ảnh này, nên Bảo vệ nền chưa có tác dụng.');
+      renderCtrl();
+    });
+    r.appendChild(b); box.appendChild(r);
+  }
   if (t.side) {
     const r = document.createElement('div'); r.className = 'chips side';
     SIDE.list.forEach(([v, l]) => {
@@ -1662,6 +1730,15 @@ $('#btnRedo').addEventListener('click', redo);
 $('#btnSave').addEventListener('click', download);
 $('#sheetOk').addEventListener('click', () => closeCat(true));
 $('#sheetCancel').addEventListener('click', () => closeCat(false));
+const lockBtn = $('#btnLockBg');
+function syncLock() { lockBtn.setAttribute('aria-pressed', !!P.lockBg); }
+lockBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+lockBtn.addEventListener('click', () => {
+  P.lockBg = !P.lockBg; syncLock();
+  if (P.lockBg && !S.person) toast('Chưa tách được người khỏi nền trong ảnh này, nên Khóa nền chưa có tác dụng.');
+  else toast(P.lockBg ? 'Đã khóa nền: phông nền đứng yên khi chỉnh.' : 'Đã mở khóa nền: phông nền có thể cong theo khi chỉnh.');
+  S.dirtyField = true; requestRender();
+});
 const cmp = $('#btnCompare');
 const cmpOn = (e) => { e.preventDefault(); if (!S.src) return; S.compare = true; cmp.setAttribute('aria-pressed', 'true'); render(); };
 const cmpOff = () => { if (!S.compare) return; S.compare = false; cmp.setAttribute('aria-pressed', 'false'); requestRender(); };
