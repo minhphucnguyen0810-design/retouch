@@ -679,6 +679,8 @@ function faceOps(f) {
       du -= cheek * 0.08 * u * g(v, 0.52, 0.09);
       du -= temple * 0.07 * u * g(v, 0.25, 0.08);
       du -= chinW * 0.2 * u * smoothstep(0.86, 0.97, v);
+      du -= jowl * 0.03 * u * g(v, 0.8, 0.09);
+      dv -= jowl * 0.015 * smoothstep(0.75, 0.97, v);
       dv += chinL * 0.055 * g(u, 0, 0.13) * smoothstep(0.82, 0.97, v);
       dv -= fore * 0.05 * (1 - smoothstep(0.02, 0.18, v));
       du -= small * 0.08 * u; dv -= small * 0.08 * (v - 0.55);
@@ -689,10 +691,20 @@ function faceOps(f) {
       const { u, v } = loc(f[i]);
       add(f[i], -small * 0.08 * u, -small * 0.08 * (v - 0.55));
     }
-    // xóa nọng: kéo phần dưới cằm lên
-    for (const [i, off, w] of [[152, 0.1, 1], [148, 0.07, 0.6], [377, 0.07, 0.6], [176, 0.05, 0.3], [400, 0.05, 0.3]]) {
-      const p = { x: f[i].x + down.x * Hf * off, y: f[i].y + down.y * Hf * off };
-      add(p, 0, -jowl * 0.05 * w + chinL * 0.03 * w, sideW(loc(p).u));
+    // xóa nọng: kéo phần thịt dưới cằm và dọc dưới viền hàm lên sát vào hàm, để đường hàm–cổ gọn và rõ
+    // (điểm đặt ra phía ngoài viền hàm theo hướng vuông góc với viền, để không chồng lên điểm viền → không gợn)
+    if (jowl || chinL) {
+      const Cf = lerpP(f[10], f[152], 0.45);
+      for (const i of OVAL) {
+        const { u, v } = loc(f[i]);
+        if (v < 0.66) continue;
+        const w = smoothstep(0.66, 0.92, v);
+        const n = unit(Cf, f[i]);
+        for (const [off, k] of [[0.07, 1], [0.15, 0.55]]) {
+          const p = { x: f[i].x + n.x * Hf * off, y: f[i].y + n.y * Hf * off };
+          add(p, -jowl * 0.03 * u * w * k, (-jowl * 0.055 + chinL * 0.03) * w * k, sideW(u));
+        }
+      }
     }
     // vòng neo bên ngoài mặt: không dời
     const C = lerpP(f[10], f[152], 0.5);
