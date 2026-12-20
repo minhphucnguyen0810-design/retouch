@@ -335,7 +335,7 @@ export function findBlemishes(img, region, scale, sens) {
   // ngưỡng thích nghi theo từng ảnh (trung vị + độ lệch, không bị kéo lệch bởi vùng tối lớn)
   const pct = (p) => { let acc = 0; for (let b = 0; b < BINS; b++) { acc += hist[b]; if (acc >= cnt * p) return b / 2 - 100; } return 200; };
   const med = pct(0.5), spread = Math.max(1, (pct(0.84) - pct(0.16)) / 2);
-  const thr = Math.max(med + (5 - 2.6 * sens) * spread, 4 + 8 * (1 - sens));
+  const thr = Math.max(med + (4.3 - 2.9 * sens) * spread, 3 + 7 * (1 - sens));
   const cand = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (region[i] >= 0.6 && sig[i] > thr) cand[i] = 1;
   const skin = region;
