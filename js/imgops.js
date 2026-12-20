@@ -261,28 +261,86 @@ export function healCircle(img, cx, cy, r, allow) {
   inpaint(img, mask, [x0, y0, x1, y1], { allow });
 }
 
+// Xóa mụn bằng tay: tìm đúng chấm mụn/thâm trong vòng tròn rồi chỉ vá chỗ đó.
+// Nếu không thấy chấm nào nổi rõ thì vá cả vòng tròn như cũ.
+export function healSpot(img, cx, cy, R, allow) {
+  const W = img.width, H = img.height, D = img.data;
+  const x0 = Math.max(0, Math.floor(cx - R * 1.4)), y0 = Math.max(0, Math.floor(cy - R * 1.4));
+  const x1 = Math.min(W, Math.ceil(cx + R * 1.4 + 1)), y1 = Math.min(H, Math.ceil(cy + R * 1.4 + 1));
+  // màu nền da: vành ngoài vòng tròn
+  let sL = 0, sA = 0, c = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const d = Math.hypot(x - cx, y - cy) / R;
+    if (d < 0.9 || d > 1.4) continue;
+    const j = (y * W + x) * 4;
+    sL += 0.299 * D[j] + 0.587 * D[j + 1] + 0.114 * D[j + 2]; sA += D[j] - D[j + 1]; c++;
+  }
+  if (!c) return healCircle(img, cx, cy, R, allow);
+  const mL = sL / c, mA = sA / c, norm = mL / 140 + 0.35;
+  const pts = [];
+  let mx = 0, inside = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if (Math.hypot(x - cx, y - cy) >= R) continue;
+    inside++;
+    const j = (y * W + x) * 4;
+    const L = 0.299 * D[j] + 0.587 * D[j + 1] + 0.114 * D[j + 2], A = D[j] - D[j + 1];
+    const s = ((mL - L) + 0.9 * Math.max(0, A - mA)) / norm;
+    if (s > 0) pts.push(x, y, s);
+    if (s > mx) mx = s;
+  }
+  if (mx < 9) return healCircle(img, cx, cy, R, allow);
+  const thr = Math.max(6, mx * 0.35);
+  const sel = [];
+  for (let k = 0; k < pts.length; k += 3) if (pts[k + 2] > thr) sel.push(pts[k], pts[k + 1]);
+  if (sel.length / 2 > inside * 0.8) return healCircle(img, cx, cy, R, allow);
+  const g = Math.max(2, Math.round(R * 0.2));
+  const mask = new Float32Array(W * H);
+  let bx0 = W, by0 = H, bx1 = 0, by1 = 0;
+  for (let k = 0; k < sel.length; k += 2) {
+    const px = sel[k], py = sel[k + 1];
+    for (let y = Math.max(0, py - g); y <= Math.min(H - 1, py + g); y++) for (let x = Math.max(0, px - g); x <= Math.min(W - 1, px + g); x++) {
+      const d = Math.hypot(x - px, y - py) / g;
+      if (d >= 1) continue;
+      const i = y * W + x, v = 1 - smoothstep(0.45, 1, d);
+      if (v > mask[i]) mask[i] = v;
+      if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+    }
+  }
+  inpaint(img, mask, [bx0, by0, bx1 + 1, by1 + 1], { allow });
+}
+
 // ---------- Dò mụn / nốt ruồi / chấm đen ----------
-// skin: mặt nạ da (0..1). scale: kích thước tham chiếu (bề ngang mặt, px). sens: 0..1
-export function findBlemishes(img, skin, scale, sens) {
+// region: vùng da được phép dò (đã gồm cả chỗ mụn, kể cả khi mụn khác màu da). scale: bề ngang mặt (px). sens: 0..1
+export function findBlemishes(img, region, scale, sens) {
   const W = img.width, H = img.height, D = img.data, n = W * H;
-  const L = new Float32Array(n), Rd = new Float32Array(n);
+  const L0 = new Float32Array(n), A0 = new Float32Array(n);
   for (let i = 0, j = 0; i < n; i++, j += 4) {
-    L[i] = 0.299 * D[j] + 0.587 * D[j + 1] + 0.114 * D[j + 2];
-    Rd[i] = D[j] - D[j + 1];
+    L0[i] = 0.299 * D[j] + 0.587 * D[j + 1] + 0.114 * D[j + 2];
+    A0[i] = D[j] - D[j + 1]; // độ đỏ
   }
-  const rad = Math.max(3, Math.round(scale / 28));
-  const Lm = blurPlane(L, W, H, rad, 2);
-  const Rm = blurPlane(Rd, W, H, rad, 2);
-  const thr = 30 - sens * 20; // 30 (ít nhạy) .. 10 (rất nhạy)
-  const cand = new Uint8Array(n);
+  const L = blurPlane(L0, W, H, 1, 1), A = blurPlane(A0, W, H, 1, 1); // bớt nhiễu hạt
+  const rad = Math.max(4, Math.round(scale / 16));
+  const Lm = blurPlane(L0, W, H, rad, 2), Am = blurPlane(A0, W, H, rad, 2);
+  // tín hiệu mụn = tối hơn xung quanh + đỏ hơn xung quanh, chia theo độ sáng (ảnh tối vẫn dò được)
+  const sig = new Float32Array(n);
+  const BINS = 800, hist = new Uint32Array(BINS); // -100..300, bước 0.5
+  let cnt = 0;
   for (let i = 0; i < n; i++) {
-    if (skin[i] < 0.6) continue;
-    const dark = Lm[i] - L[i];
-    const red = Rd[i] - Rm[i];
-    if (dark > thr * (Lm[i] / 160 + 0.25) || (red > thr * 0.8 && dark > thr * 0.3)) cand[i] = 1;
+    if (region[i] < 0.6) continue;
+    const v = ((Lm[i] - L[i]) + 0.9 * Math.max(0, A[i] - Am[i])) / (Lm[i] / 140 + 0.35);
+    sig[i] = v;
+    hist[clamp(Math.round((v + 100) * 2), 0, BINS - 1)]++; cnt++;
   }
+  if (!cnt) return [];
+  // ngưỡng thích nghi theo từng ảnh (trung vị + độ lệch, không bị kéo lệch bởi vùng tối lớn)
+  const pct = (p) => { let acc = 0; for (let b = 0; b < BINS; b++) { acc += hist[b]; if (acc >= cnt * p) return b / 2 - 100; } return 200; };
+  const med = pct(0.5), spread = Math.max(1, (pct(0.84) - pct(0.16)) / 2);
+  const thr = Math.max(med + (5 - 2.6 * sens) * spread, 4 + 8 * (1 - sens));
+  const cand = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (region[i] >= 0.6 && sig[i] > thr) cand[i] = 1;
+  const skin = region;
   // Thành phần liên thông
-  const maxA = Math.PI * Math.pow(scale * 0.045, 2), minA = Math.max(3, scale * scale * 0.00002);
+  const maxA = Math.PI * Math.pow(scale * 0.032, 2), minA = Math.max(2, Math.pow(scale * 0.006, 2));
   const seen = new Uint8Array(n), stack = new Int32Array(n);
   const spots = [];
   for (let s = 0; s < n; s++) {
@@ -306,16 +364,17 @@ export function findBlemishes(img, skin, scale, sens) {
     if (tooBig || area < minA || area > maxA) continue;
     const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
     if (Math.max(bw, bh) / Math.min(bw, bh) > 3) continue; // vệt dài: có thể là nếp nhăn/viền
-    const cx = sx / area, cy = sy / area, r = Math.max(bw, bh) * 0.5 * 1.7 + 2;
+    if (area > 12 && area / (bw * bh) < 0.35) continue; // vệt cong mảnh: sợi tóc, nếp da
+    const cx = sx / area, cy = sy / area, r = Math.max(bw, bh) * 0.5 * 1.6 + 2;
     // xung quanh phải là da
     let ring = 0, ringSkin = 0;
     for (let a = 0; a < 16; a++) {
       const px = Math.round(cx + Math.cos(a * Math.PI / 8) * r * 1.3), py = Math.round(cy + Math.sin(a * Math.PI / 8) * r * 1.3);
       if (px < 0 || py < 0 || px >= W || py >= H) continue;
       ring++;
-      if (skin[py * W + px] > 0.5) ringSkin++;
+      if (skin[py * W + px] > 0.6) ringSkin++;
     }
-    if (!ring || ringSkin / ring < 0.85) continue;
+    if (!ring || ringSkin / ring < 0.8) continue;
     spots.push([cx, cy, r]);
   }
   return spots;
