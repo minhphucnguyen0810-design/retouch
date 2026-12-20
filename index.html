@@ -94,9 +94,24 @@ body:not(.has-image) .lockbg { display: none; }
 #zoomVal { display: none; }
 
 /* Màn hình chưa có ảnh */
-.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px 16px; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px 16px; overflow: auto; isolation: isolate; }
+/* nền: chính ảnh bìa phóng to, làm mờ, để lấp kín màn hình dọc lẫn ngang */
+.empty::before {
+  content: ''; position: absolute; inset: -40px; z-index: -1;
+  background: url('img/hero.webp') center / cover no-repeat; filter: blur(28px) brightness(0.62) saturate(1.15);
+}
 body.has-image .empty { display: none; }
-.hero { width: min(380px, 100%); text-align: center; }
+.hero { width: min(440px, 100%); text-align: center; }
+.hero .cover {
+  display: block; width: min(100%, 50vh, 520px); height: auto; aspect-ratio: 1; object-fit: cover; margin: 0 auto 16px; border-radius: 26px;
+  box-shadow: 0 18px 50px rgba(0, 20, 60, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.hero .sub { margin: 0 0 18px; color: #d8ecff; font-size: 13.5px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hero .open { background: linear-gradient(135deg, #8fdcff, #2f8fe6 55%, #1c6fd1); box-shadow: 0 8px 24px rgba(20, 110, 220, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5); width: min(100%, 50vh, 520px); margin: 0 auto; }
+.hero .feat { width: min(100%, 50vh, 520px); margin-inline: auto; }
+.hero .feat div { color: #cfe6fb; }
+@media (min-width: 900px) { .hero { width: min(560px, 100%); } }
 .hero .logo { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 20px; background: radial-gradient(circle at 38% 35%, #ffd1dd, var(--accent) 60%, #b8234f); }
 .hero h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
 .hero p { margin: 0 0 26px; color: var(--muted); font-size: 14px; }
@@ -235,9 +250,9 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
   </button>
   <div class="empty">
     <div class="hero">
-      <div class="logo" aria-hidden="true"></div>
-      <h1>Retouch Studio</h1>
-      <p>Làm đẹp ảnh chân dung ngay trên máy, không cần gửi ảnh lên mạng.</p>
+      <h1 class="sr">MP – App chỉnh ảnh siêu cute</h1>
+      <img class="cover" src="img/hero.webp" alt="MP – App chỉnh ảnh siêu cute" width="1254" height="1254" decoding="async" fetchpriority="high">
+      <p class="sub">Làm đẹp ảnh chân dung ngay trên máy, không cần gửi ảnh lên mạng.</p>
       <label class="open" for="file">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
         Chọn ảnh
