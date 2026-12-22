@@ -28,6 +28,7 @@ const DEFAULTS = {
   waist: 0, bodyW: 0, torsoLen: 0, legLen: 0, legStart: 0, legSlim: 0,
   shoulderW: 0, shoulderLevel: 0, arms: 0, chest: 0, neckLen: 0, neckW: 0,
   eraseR: 30, liqR: 80, liqS: 50, lockBg: true,
+  msList: [], msAmt: 0, msCx: 0, msCy: 0, msH: 0, msAng: 0, lockHead: false,
 };
 const UI_ONLY = new Set(['healR', 'sens', 'eraseR', 'liqR', 'liqS', 'lockBg', 'ctR', 'ctOp']);
 const CT_KEYS = ['ctNose', 'ctJaw', 'ctCheek', 'ctForehead', 'ctNeck', 'ctGlow'];
@@ -106,6 +107,7 @@ const CATS = [
     { id: 'waist', label: 'Bóp eo', icon: 'waist', slider: S01('waist') },
     { id: 'bodyW', label: 'Thân người', icon: 'torsoW', slider: S50('bodyW') },
     { id: 'torso', label: 'Thân dài', icon: 'torso', slider: S01('torsoLen') },
+    { id: 'stretch', label: 'Kéo giãn', icon: 'stretch', brush: 'stretch', slider: { k: 'msAmt', min: -100, max: 100, label: 'Kéo giãn' }, toggle: { k: 'lockHead', label: 'Khóa đầu' }, buttons: [{ label: 'Bỏ hết kéo giãn', fn: 'resetStretch' }], tip: 'Kéo hai vạch để chọn vùng (chân, thân, cổ…), kéo nút tròn dưới để xoay vạch, rồi kéo thanh: sang phải để kéo dài, sang trái để thu ngắn.' },
     { id: 'legs', label: 'Chân dài', icon: 'legs', subs: [S01('legLen', 'Độ dài'), { k: 'legStart', min: 0, max: 100, label: 'Điểm bắt đầu', fmt: (v) => (v === 0 ? 'Tự động' : v + '%') }] },
     { id: 'legSlim', label: 'Thon chân', icon: 'legSlim', slider: S01('legSlim') },
     { id: 'shoulder', label: 'Vai', icon: 'shoulder', subs: [S50('shoulderW', 'Rộng'), S01('shoulderLevel', 'Cân bằng')] },
@@ -1079,6 +1081,217 @@ function yFwd(y) {
   return y;
 }
 
+// ---------------- Kéo giãn thủ công (Body → Kéo giãn) ----------------
+// Hai vạch song song chọn vùng; kéo thanh để kéo dài (+) hoặc thu ngắn (−) đúng vùng đó.
+// Vạch xoay được theo góc bất kỳ. Mỗi lần kéo giãn xong, khi chọn vùng mới thì lần trước được giữ lại
+// (P.msList), nên có thể kéo dài chân rồi thu ngắn thân… Mỗi cột (hoặc hàng) ảnh chỉ co giãn theo một trục
+// nên không bị lem ở mép ảnh.
+const MS_KEYS = new Set(['msAmt', 'msList', 'msCx', 'msCy', 'msH', 'msAng', 'lockHead']);
+const msF = (amt) => (amt >= 0 ? (amt / 100) * 0.6 : (amt / 100) * 0.4);
+function msAxis(ang) {
+  const r = (ang * Math.PI) / 180;
+  let nx = -Math.sin(r), ny = Math.cos(r);
+  const vert = Math.abs(ny) >= Math.abs(nx);
+  if (vert ? ny < 0 : nx < 0) { nx = -nx; ny = -ny; }
+  return { nx, ny, vert, den: vert ? ny : nx, dx: -ny, dy: nx };
+}
+const msG = (st, t) => (t < st.ta ? 0 : t < st.tb ? (t - st.ta) * st.f : (st.tb - st.ta) * st.f);
+function msInvT(st, u) {
+  const L = st.tb - st.ta;
+  if (u < st.ta) return u;
+  if (u < st.tb + L * st.f) return st.ta + (u - st.ta) / (1 + st.f);
+  return u - L * st.f;
+}
+// điểm trước kéo giãn -> sau kéo giãn
+function msFwdPt(st, p) {
+  const s = msG(st, p.x * st.nx + p.y * st.ny) / st.den;
+  return st.vert ? { x: p.x, y: p.y + s - st.off } : { x: p.x + s - st.off, y: p.y };
+}
+// điểm sau kéo giãn -> trước kéo giãn
+function msInvPt(st, q) {
+  const Q = st.vert ? { x: q.x, y: q.y + st.off } : { x: q.x + st.off, y: q.y };
+  const s = msG(st, msInvT(st, Q.x * st.nx + Q.y * st.ny)) / st.den;
+  return st.vert ? { x: Q.x, y: Q.y - s } : { x: Q.x - s, y: Q.y };
+}
+// Tính các lần kéo giãn (đã giữ + đang chỉnh) cho ảnh kích thước inW × inH
+function msResolve(inW, inH) {
+  const list = P.msList.slice();
+  if (P.msAmt && P.msH > 0) list.push({ cx: P.msCx, cy: P.msCy, h: P.msH, ang: P.msAng, amt: P.msAmt, lock: P.lockHead });
+  const res = [];
+  let pts = null;
+  if (list.some((s) => s.lock) && S.faces.length) pts = S.faces.flatMap((f) => OVAL.map((i) => ({ x: f[i].x, y: yFwd(f[i].y) })));
+  for (const s of list) {
+    const ax = msAxis(s.ang), t0 = s.cx * ax.nx + s.cy * ax.ny;
+    const st = { ...ax, ta: t0 - s.h, tb: t0 + s.h, f: msF(s.amt), off: 0, inW, inH };
+    if (s.lock && pts) {
+      // Khóa đầu: bỏ phần đầu (mặt + tóc) ra khỏi vùng kéo giãn
+      let fa = Infinity, fb = -Infinity;
+      for (const p of pts) { const t = p.x * ax.nx + p.y * ax.ny; if (t < fa) fa = t; if (t > fb) fb = t; }
+      const m = (fb - fa) * 0.3; fa -= m; fb += m * 0.5;
+      if (fa < st.tb && fb > st.ta) {
+        const A = Math.min(st.tb, fa) - st.ta, B = st.tb - Math.max(st.ta, fb);
+        if (A >= B) st.tb = st.ta + Math.max(0, A); else st.ta = st.tb - Math.max(0, B);
+        if (st.tb - st.ta < 4) st.f = 0;
+      }
+    }
+    // cắt bỏ phần mép không có ảnh (khi vạch nghiêng)
+    if (st.vert) {
+      const y = (x, yy) => yy + msG(st, x * st.nx + yy * st.ny) / st.den;
+      const a = Math.ceil(Math.max(y(0, 0), y(inW - 1, 0)) - 1e-6), b = Math.floor(Math.min(y(0, inH - 1), y(inW - 1, inH - 1)) + 1e-6);
+      st.off = a; st.outW = inW; st.outH = Math.max(16, b - a + 1);
+    } else {
+      const x = (xx, yy) => xx + msG(st, xx * st.nx + yy * st.ny) / st.den;
+      const a = Math.ceil(Math.max(x(0, 0), x(0, inH - 1)) - 1e-6), b = Math.floor(Math.min(x(inW - 1, 0), x(inW - 1, inH - 1)) + 1e-6);
+      st.off = a; st.outH = inH; st.outW = Math.max(16, b - a + 1);
+    }
+    res.push(st);
+    if (pts) pts = pts.map((p) => msFwdPt(st, p));
+    inW = st.outW; inH = st.outH;
+  }
+  return res;
+}
+function msApply(img, st, k) {
+  const { width: W, height: H } = img, oW = st.outW, oH = st.outH;
+  S.msBuf = S.msBuf || [];
+  let out = S.msBuf[k];
+  if (!out || out.width !== oW || out.height !== oH) out = S.msBuf[k] = new ImageData(oW, oH);
+  const A = img.data, O = out.data, { nx, ny, den, off } = st;
+  if (st.vert) {
+    for (let oy = 0; oy < oH; oy++) {
+      const Y = oy + off;
+      for (let x = 0; x < oW; x++) {
+        const tp = msInvT(st, x * nx + Y * ny);
+        const sy = clamp(Y - msG(st, tp) / den, 0, H - 1.001), y0 = sy | 0, fy = sy - y0;
+        const a = (y0 * W + x) * 4, b = a + W * 4, o = (oy * oW + x) * 4;
+        O[o] = A[a] + (A[b] - A[a]) * fy; O[o + 1] = A[a + 1] + (A[b + 1] - A[a + 1]) * fy;
+        O[o + 2] = A[a + 2] + (A[b + 2] - A[a + 2]) * fy; O[o + 3] = 255;
+      }
+    }
+  } else {
+    for (let y = 0; y < oH; y++) {
+      for (let ox = 0; ox < oW; ox++) {
+        const X = ox + off, tp = msInvT(st, X * nx + y * ny);
+        const sx = clamp(X - msG(st, tp) / den, 0, W - 1.001), x0 = sx | 0, fx = sx - x0;
+        const a = (y * W + x0) * 4, o = (y * oW + ox) * 4;
+        O[o] = A[a] + (A[a + 4] - A[a]) * fx; O[o + 1] = A[a + 1] + (A[a + 5] - A[a + 1]) * fx;
+        O[o + 2] = A[a + 2] + (A[a + 6] - A[a + 2]) * fx; O[o + 3] = 255;
+      }
+    }
+  }
+  return out;
+}
+// ảnh hiển thị -> ảnh trước mọi lần kéo giãn thủ công
+function msToPre(p) {
+  const res = S.msRes || [];
+  for (let k = res.length - 1; k >= 0; k--) p = msInvPt(res[k], p);
+  return p;
+}
+// Đặt vùng mặc định: từ hông xuống mắt cá (nếu nhận ra dáng người), không thì giữa ảnh
+function msEnsureBand() {
+  if (P.msH > 0 || !S.src) return;
+  const w = cv.width || S.W, h = cv.height || S.H;
+  let a = h * 0.5, b = h * 0.8;
+  const p = S.pose;
+  if (p && !P.msList.length) {
+    const hip = yFwd((p[23].y + p[24].y) / 2);
+    const ank = p[27].v > 0.5 && p[28].v > 0.5 ? yFwd((p[27].y + p[28].y) / 2) : h * 0.95;
+    if (ank - hip > h * 0.08) { a = hip + (ank - hip) * 0.1; b = Math.min(h - 2, ank); }
+  }
+  Object.assign(P, { msCx: w / 2, msCy: (a + b) / 2, msH: (b - a) / 2, msAng: 0 });
+}
+// Giữ lần kéo giãn đang chỉnh, để chọn vùng mới (vạch giữ đúng chỗ đang thấy trên ảnh)
+function msCommit() {
+  if (!P.msAmt) return;
+  const res = msResolve(S.W, S.outH || S.H), st = res[res.length - 1], ax = msAxis(P.msAng);
+  const c = { x: P.msCx, y: P.msCy };
+  const a = msFwdPt(st, { x: c.x - ax.nx * P.msH, y: c.y - ax.ny * P.msH });
+  const b = msFwdPt(st, { x: c.x + ax.nx * P.msH, y: c.y + ax.ny * P.msH });
+  const ta = a.x * ax.nx + a.y * ax.ny, tb = b.x * ax.nx + b.y * ax.ny, cd = ((a.x + b.x) / 2) * ax.dx + ((a.y + b.y) / 2) * ax.dy;
+  const tm = (ta + tb) / 2;
+  P.msList = [...P.msList, { cx: P.msCx, cy: P.msCy, h: P.msH, ang: P.msAng, amt: P.msAmt, lock: P.lockHead }];
+  Object.assign(P, { msAmt: 0, msCx: cd * ax.dx + tm * ax.nx, msCy: cd * ax.dy + tm * ax.ny, msH: Math.max(5, (tb - ta) / 2) });
+}
+
+// Lớp vẽ hai vạch + nút kéo lên trên ảnh (không vẽ vào ảnh nên không lẫn vào ảnh tải về)
+const msOv = $('#msOv');
+const ARW = '<path d="M0-6v12M-3-3.2L0-6.2 3-3.2M-3 3.2L0 6.2 3 3.2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+const ROT = '<path d="M4.6-2.2A5 5 0 1 0 5 1.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M5.4-5.2v3.4H2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+function drawMs() {
+  if (S.tool !== 'stretch' || !S.src || S.compare || !P.msH) { msOv.hidden = true; S.msHit = null; return; }
+  msOv.hidden = false;
+  const { s, tx, ty } = S.view, nC = P.msList.length, res = S.msRes || [];
+  const act = res.length > nC ? res[nC] : null;
+  const ax = msAxis(P.msAng), c = { x: P.msCx, y: P.msCy }, h = P.msH;
+  const fw = (p) => (act ? msFwdPt(act, p) : p);
+  const sc = (p) => ({ X: tx + p.x * s, Y: ty + p.y * s });
+  const L = 4 * Math.max(cv.width, cv.height);
+  const ma = { x: c.x - ax.nx * h, y: c.y - ax.ny * h }, mb = { x: c.x + ax.nx * h, y: c.y + ax.ny * h };
+  const ends = (m) => [fw({ x: m.x - ax.dx * L, y: m.y - ax.dy * L }), fw({ x: m.x + ax.dx * L, y: m.y + ax.dy * L })].map(sc);
+  const [a1, a2] = ends(ma), [b1, b2] = ends(mb);
+  const A = sc(fw(ma)), B = sc(fw(mb));
+  // nút xoay: trên vạch dưới, lệch sang phải
+  const off = Math.min(150, Math.max(70, cv.width * s * 0.3));
+  const R = { X: B.X + ax.dx * off * Math.sign(ax.dx || 1), Y: B.Y + ax.dy * off * Math.sign(ax.dx || 1) };
+  S.msHit = { a: A, b: B, r: R };
+  const g = gesture && gesture.type === 'ms' ? gesture : null;
+  const rotDeg = Math.atan2(ax.ny, ax.nx) * 180 / Math.PI - 90;
+  const knob = (p, inner, rot) => `<g transform="translate(${p.X.toFixed(1)} ${p.Y.toFixed(1)})"><circle r="13" fill="rgba(30,30,34,0.78)" stroke="#fff" stroke-width="1.4"/><g transform="rotate(${rot.toFixed(1)})">${inner}</g></g>`;
+  let svg = '';
+  if (g && g.kind !== 'rot' || P.msAmt === 0 && !g) {
+    const mid = { X: (A.X + B.X) / 2, Y: (A.Y + B.Y) / 2 };
+    svg += `<polygon points="${a1.X},${a1.Y} ${a2.X},${a2.Y} ${b2.X},${b2.Y} ${b1.X},${b1.Y}" fill="rgba(0,0,0,${g ? 0.32 : 0.16})"/>`;
+    if (g) svg += `<text x="${mid.X}" y="${mid.Y}" transform="rotate(${(Math.atan2(ax.dy, ax.dx) * 180 / Math.PI).toFixed(1)} ${mid.X} ${mid.Y})" text-anchor="middle" dominant-baseline="middle" class="mslbl">Phạm vi kéo giãn</text>`;
+  }
+  svg += `<line x1="${a1.X}" y1="${a1.Y}" x2="${a2.X}" y2="${a2.Y}" class="msln"/><line x1="${b1.X}" y1="${b1.Y}" x2="${b2.X}" y2="${b2.Y}" class="msln"/>`;
+  svg += knob(A, ARW, rotDeg) + knob(B, ARW, rotDeg) + knob(R, ROT, 0);
+  if (g && g.kind === 'rot') {
+    const d = Math.round(P.msAng);
+    svg += `<g transform="translate(${R.X + 22} ${R.Y})"><rect x="0" y="-11" width="${d < 0 ? 44 : 38}" height="22" rx="11" fill="#fff"/><text x="${d < 0 ? 22 : 19}" y="1" text-anchor="middle" dominant-baseline="middle" class="msdeg">${d}°</text></g>`;
+  }
+  msOv.innerHTML = svg;
+}
+function msDown(e) {
+  const r = stage.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top, H = S.msHit;
+  let kind = null;
+  if (H) {
+    let best = 30;
+    for (const k of ['r', 'a', 'b']) { const d = Math.hypot(X - H[k].X, Y - H[k].Y); if (d < best) { best = d; kind = k === 'r' ? 'rot' : k; } }
+  }
+  const p = toCanvas(e);
+  if (!kind && H) {
+    // bấm vào giữa hai vạch: di chuyển cả vùng
+    const ax = msAxis(P.msAng), nC = P.msList.length, res = S.msRes || [], act = res.length > nC ? res[nC] : null;
+    const q = act ? msInvPt(act, p) : p, t = q.x * ax.nx + q.y * ax.ny, t0 = P.msCx * ax.nx + P.msCy * ax.ny;
+    if (Math.abs(t - t0) < P.msH) kind = 'move';
+  }
+  if (!kind) { gesture = { type: 'pan', x: e.clientX, y: e.clientY }; return; }
+  pushUndo();
+  if (P.msAmt) { msCommit(); renderCtrl(); requestRender(); S.msRes = msResolve(S.W, S.outH || S.H); }
+  gesture = { type: 'ms', kind, p0: p, c0: { x: P.msCx, y: P.msCy }, h0: P.msH, ang0: P.msAng };
+  drawMs();
+}
+function msMove(e) {
+  const g = gesture, p = toCanvas(e), ax = msAxis(g.ang0);
+  if (g.kind === 'a' || g.kind === 'b') {
+    const t0 = g.c0.x * ax.nx + g.c0.y * ax.ny, gap = 12 / S.view.s;
+    let ta = t0 - g.h0, tb = t0 + g.h0;
+    const tp = p.x * ax.nx + p.y * ax.ny;
+    if (g.kind === 'a') ta = Math.min(tp, tb - gap); else tb = Math.max(tp, ta + gap);
+    const cd = g.c0.x * ax.dx + g.c0.y * ax.dy, tm = (ta + tb) / 2;
+    Object.assign(P, { msCx: cd * ax.dx + tm * ax.nx, msCy: cd * ax.dy + tm * ax.ny, msH: (tb - ta) / 2 });
+  } else if (g.kind === 'move') {
+    P.msCx = g.c0.x + p.x - g.p0.x; P.msCy = g.c0.y + p.y - g.p0.y;
+  } else {
+    const a0 = Math.atan2(g.p0.y - g.c0.y, g.p0.x - g.c0.x), a1 = Math.atan2(p.y - g.c0.y, p.x - g.c0.x);
+    let ang = g.ang0 + ((a1 - a0) * 180) / Math.PI;
+    while (ang >= 90) ang -= 180;
+    while (ang < -90) ang += 180;
+    if (Math.abs(ang) < 1.5) ang = 0;
+    P.msAng = ang;
+  }
+  drawMs();
+}
+
 // ---------------- Vẽ ----------------
 let raf = 0, needFit = false;
 function requestRender(fit) {
@@ -1153,9 +1366,29 @@ function render() {
     }
     img = S.out;
   }
-  if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
+  S.msRes = msResolve(W, img.height);
+  let hairDone = false;
+  if (S.msRes.length) {
+    if (P.hairStyle !== 'none' && S.faces.length) {
+      // vẽ kiểu tóc trước rồi mới kéo giãn, để tóc giãn theo ảnh
+      const sc = S.msScratch || (S.msScratch = document.createElement('canvas'));
+      if (sc.width !== img.width || sc.height !== img.height) { sc.width = img.width; sc.height = img.height; }
+      const sx = sc.getContext('2d', { willReadFrequently: true });
+      sx.putImageData(img, 0, 0);
+      for (const f of S.faces) drawHairstyle(sx, f, yFwd, { style: P.hairStyle, color: P.hsColor, scale: P.hsScale / 100, dx: P.hsX / 100, dy: P.hsY / 100 });
+      img = sx.getImageData(0, 0, sc.width, sc.height);
+      hairDone = true;
+    }
+    S.msRes.forEach((st, k) => { img = msApply(img, st, k); });
+  }
+  if (cv.width !== img.width || cv.height !== img.height) {
+    cv.width = img.width; cv.height = img.height;
+    // Kéo giãn làm ảnh dài/ngắn đi: thu phóng lại cho vừa khung để luôn thấy hai vạch
+    if (S.tool === 'stretch') needFit = true;
+  }
   ctx.putImageData(img, 0, 0);
-  if (P.hairStyle !== 'none' && S.faces.length) {
+  drawMs();
+  if (!hairDone && P.hairStyle !== 'none' && S.faces.length) {
     for (const f of S.faces) {
       drawHairstyle(ctx, f, yFwd, { style: P.hairStyle, color: P.hsColor, scale: P.hsScale / 100, dx: P.hsX / 100, dy: P.hsY / 100 });
     }
@@ -1173,6 +1406,7 @@ function applyView() {
   cv.style.outlineWidth = 2 / s + 'px';
   cv.style.outlineOffset = 3 / s + 'px';
   $('#zoomVal').textContent = Math.round(s * 100) + '%';
+  drawMs();
 }
 function fitView() {
   if (!cv.width) return;
@@ -1197,6 +1431,7 @@ function toCanvas(e) {
 }
 // ảnh hiển thị -> lớp biến dạng (trước khi kéo dài hàng)
 function outToWarp(p) {
+  p = msToPre(p);
   if (!S.rowSrc) return { x: p.x, y: p.y };
   const oy = clamp(Math.round(p.y), 0, S.outH - 1);
   return { x: p.x, y: S.rowSrc[oy] };
@@ -1259,6 +1494,7 @@ stage.addEventListener('pointerdown', (e) => {
     gesture = { type: 'healtap', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
     return;
   }
+  if (S.tool === 'stretch') { if (e.button === 0) msDown(e); else gesture = { type: 'pan', x: e.clientX, y: e.clientY }; return; }
   const toolActive = S.tool !== 'none' && !(e.button === 1 || e.button === 2);
   if (!toolActive) {
     const p = toCanvas(e);
@@ -1292,12 +1528,14 @@ stage.addEventListener('pointermove', (e) => {
     gesture.x = e.clientX; gesture.y = e.clientY;
     applyView();
   } else if (gesture.type === 'tool') moveTool(e);
+  else if (gesture.type === 'ms') msMove(e);
 });
 const up = (e) => {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if (e.pointerType === 'touch') cursor.hidden = true;
   if (gesture && gesture.type === 'tool') endTool(false, e);
+  if (gesture && gesture.type === 'ms') { gesture = null; drawMs(); }
   if (gesture && gesture.type === 'healtap' && !gesture.moved && S.tool === 'heal') {
     const p = warpToSrc(outToWarp(toCanvas(e)));
     if (p.x >= 0 && p.y >= 0 && p.x < S.W && p.y < S.H) { healAt(p.x, p.y, brushRadius()); flashCursor(e); }
@@ -1667,6 +1905,12 @@ const ACTIONS = {
     requestRender();
   },
   clearErase() { if (S.objMask) { pushUndo(); S.objMask = null; requestRender(); } },
+  resetStretch() {
+    if (!P.msList.length && !P.msAmt) return;
+    pushUndo();
+    Object.assign(P, { msList: [], msAmt: 0, msH: 0 });
+    msEnsureBand(); requestRender();
+  },
   resetLiquify() { if (S.MX) { pushUndo(); S.MX = S.MY = null; S.dirtyField = true; requestRender(); } },
 };
 
@@ -1771,6 +2015,7 @@ const ICONS = {
   waist: '<path d="M8 3c0 5 2.5 6 2.5 9S8 16 8 21M16 3c0 5-2.5 6-2.5 9s2.5 4 2.5 9"/><path d="M3.5 12H6M18 12h2.5"/>',
   torsoW: '<path d="M8 3.5h8l1.5 17h-11z"/><path d="M2.5 12h2M19.5 12h2"/>',
   torso: '<path d="M12 3v18M9 6l3-3 3 3M9 18l3 3 3-3"/><path d="M7 9h10M7 15h10"/>',
+  stretch: '<path d="M4 5h16M4 19h16"/><path d="M12 8v8M9.5 10.5L12 8l2.5 2.5M9.5 13.5L12 16l2.5-2.5"/>',
   legs: '<path d="M8 3v18M16 3v18"/><path d="M12 7v10M10 9l2-2 2 2M10 15l2 2 2-2"/>',
   legSlim: '<path d="M8.5 3c1 6 .5 12 1.5 18M15.5 3c-1 6-.5 12-1.5 18"/><path d="M3.5 12H6M18 12h2.5"/>',
   shoulder: '<circle cx="12" cy="5" r="2.2"/><path d="M3 16c1.5-4 5-6 9-6s7.5 2 9 6"/><path d="M3 20h18"/>',
@@ -1794,6 +2039,7 @@ let sliderSnapped = false;
 function setParam(k, v) {
   P[k] = v;
   if (UI_ONLY.has(k)) return;
+  if (MS_KEYS.has(k)) { requestRender(); return; }
   if (ADJ_KEYS.has(k)) S.dirtyAdj = true;
   else if (!OVERLAY_KEYS.has(k)) S.dirtyField = true;
   requestRender();
@@ -1862,6 +2108,7 @@ function selectTool(id, quiet) {
   UI.sub = 0;
   if (t.preset) Object.assign(P, t.preset);
   if (t.liq) S.liqMode = t.liq;
+  if (t.brush === 'stretch') msEnsureBand();
   setTool(t.brush || 'none', t.tip);
   $('#tools').querySelectorAll('.tool').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === UI.tool?.id));
   const btn = $('#tools').querySelector(`[data-tool="${UI.tool?.id}"]`);
@@ -1873,7 +2120,7 @@ function missingFor(t) {
   const need = t.needs || UI.cat.needs;
   if (S.detecting) return 'Đang nhận diện ảnh, chờ vài giây…';
   if (need === 'face' && !S.faces.length) return 'Chưa nhận ra khuôn mặt trong ảnh nên công cụ này chưa có tác dụng. Thử dùng Chỉnh tay.';
-  if (need === 'pose' && !S.pose && t.id !== 'legs') return 'Chưa nhận ra dáng người (cần thấy rõ vai và hông). Thử dùng Chỉnh tay.';
+  if (need === 'pose' && !S.pose && t.id !== 'legs' && t.id !== 'stretch') return 'Chưa nhận ra dáng người (cần thấy rõ vai và hông). Thử dùng Chỉnh tay.';
   if (need === 'hair' && !(S.masks && S.masks.hair)) return 'Chưa nhận ra vùng tóc trong ảnh.';
   return '';
 }
@@ -1942,6 +2189,10 @@ function renderCtrl() {
     b.addEventListener('click', () => {
       P[t.toggle.k] = !P[t.toggle.k];
       if (t.toggle.k === 'lockBg' && P.lockBg && !S.person) toast('Chưa tách được người khỏi nền trong ảnh này, nên Bảo vệ nền chưa có tác dụng.');
+      if (t.toggle.k === 'lockHead') {
+        if (P.lockHead && !S.faces.length) toast('Chưa nhận ra khuôn mặt trong ảnh nên Khóa đầu chưa có tác dụng.');
+        requestRender();
+      }
       renderCtrl();
     });
     r.appendChild(b); box.appendChild(r);
@@ -2018,6 +2269,7 @@ function setTool(t, tip) {
   S.tool = t;
   stage.dataset.tool = t;
   if (t !== 'erase') requestRender();
+  drawMs();
   const h = $('#toolHint');
   clearTimeout(hintT);
   if (tip && t !== 'none') { h.textContent = tip; h.hidden = false; hintT = setTimeout(() => { h.hidden = true; }, 4000); }
