@@ -203,6 +203,13 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
 .btns { display: flex; gap: 8px; justify-content: center; }
 .pill { height: 36px; padding: 0 20px; border-radius: 999px; background: var(--raise); font-weight: 500; }
+.confirm { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.55); display: grid; place-items: center; padding: 24px; }
+.confirm[hidden] { display: none; }
+.cfbox { width: min(100%, 320px); background: #1f2026; border-radius: 18px; padding: 20px 18px 16px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+.cft { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+.cfs { font-size: 13px; color: #a3a3ab; margin: 0 0 16px; line-height: 1.4; }
+.cfb { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cfb .pill { height: 42px; }
 .pill.primary { background: var(--accent); color: #fff; font-weight: 600; }
 
 .toast {
@@ -284,6 +291,11 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
   <nav class="cats" id="cats" aria-label="Nhóm công cụ"></nav>
 </footer>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="confirm" id="confirm" hidden><div class="cfbox" role="dialog" aria-modal="true" aria-labelledby="cfT">
+  <p id="cfT" class="cft">Bạn có muốn lưu chỉnh sửa không?</p>
+  <p class="cfs">Chọn Không thì các chỉnh sửa vừa làm trong mục này sẽ bị bỏ.</p>
+  <div class="cfb"><button type="button" class="pill" id="cfNo">Không</button><button type="button" class="pill primary" id="cfYes">Có</button></div>
+</div></div>
 
 <script type="module" src="js/app.js"></script>
 </body>

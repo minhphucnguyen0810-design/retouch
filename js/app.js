@@ -1216,9 +1216,11 @@ function msCommit() {
 const msOv = $('#msOv');
 const ARW = '<path d="M0-6v12M-3-3.2L0-6.2 3-3.2M-3 3.2L0 6.2 3 3.2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
 const ROT = '<path d="M4.6-2.2A5 5 0 1 0 5 1.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M5.4-5.2v3.4H2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+// góc xoay chữ luôn trong khoảng −90°…90° để chữ không bị lộn ngược
+const msUpright = (a) => { while (a > 90) a -= 180; while (a <= -90) a += 180; return a; };
 function drawMs() {
-  if (S.tool !== 'stretch' || !S.src || S.compare || !P.msH) { msOv.hidden = true; S.msHit = null; return; }
-  msOv.hidden = false;
+  if (S.tool !== 'stretch' || !S.src || S.compare || !P.msH) { msOv.style.display = 'none'; msOv.innerHTML = ''; S.msHit = null; return; }
+  msOv.style.display = 'block';
   const { s, tx, ty } = S.view, nC = P.msList.length, res = S.msRes || [];
   const act = res.length > nC ? res[nC] : null;
   const ax = msAxis(P.msAng), c = { x: P.msCx, y: P.msCy }, h = P.msH;
@@ -1240,7 +1242,7 @@ function drawMs() {
   if (g && g.kind !== 'rot' || P.msAmt === 0 && !g) {
     const mid = { X: (A.X + B.X) / 2, Y: (A.Y + B.Y) / 2 };
     svg += `<polygon points="${a1.X},${a1.Y} ${a2.X},${a2.Y} ${b2.X},${b2.Y} ${b1.X},${b1.Y}" fill="rgba(0,0,0,${g ? 0.32 : 0.16})"/>`;
-    if (g) svg += `<text x="${mid.X}" y="${mid.Y}" transform="rotate(${(Math.atan2(ax.dy, ax.dx) * 180 / Math.PI).toFixed(1)} ${mid.X} ${mid.Y})" text-anchor="middle" dominant-baseline="middle" class="mslbl">Phạm vi kéo giãn</text>`;
+    if (g) svg += `<text x="${mid.X}" y="${mid.Y}" transform="rotate(${msUpright(Math.atan2(ax.dy, ax.dx) * 180 / Math.PI).toFixed(1)} ${mid.X} ${mid.Y})" text-anchor="middle" dominant-baseline="middle" class="mslbl">Phạm vi kéo giãn</text>`;
   }
   svg += `<line x1="${a1.X}" y1="${a1.Y}" x2="${a2.X}" y2="${a2.Y}" class="msln"/><line x1="${b1.X}" y1="${b1.Y}" x2="${b2.X}" y2="${b2.Y}" class="msln"/>`;
   svg += knob(A, ARW, rotDeg) + knob(B, ARW, rotDeg) + knob(R, ROT, 0);
@@ -2093,6 +2095,23 @@ function closeCat(keep) {
   syncUI();
 }
 
+// Thoát công cụ bằng nút X: nếu đã chỉnh gì thì hỏi có lưu không (Có = giữ, Không = bỏ)
+function catChanged() {
+  const a = UI.openSnap;
+  if (!a) return false;
+  const b = snap();
+  if (a.work !== b.work || a.MX !== b.MX || a.MY !== b.MY || a.objMask !== b.objMask || a.ctShade !== b.ctShade || a.ctLight !== b.ctLight) return true;
+  return Object.keys(b.P).some((k) => !UI_ONLY.has(k) && !k.startsWith('ms') && a.P[k] !== b.P[k]) || a.P.msAmt !== b.P.msAmt || a.P.msList !== b.P.msList;
+}
+function askClose() {
+  if (!UI.cat) return;
+  if (!catChanged()) { closeCat(false); return; }
+  $('#confirm').hidden = false;
+}
+$('#cfYes').addEventListener('click', () => { $('#confirm').hidden = true; closeCat(true); });
+$('#cfNo').addEventListener('click', () => { $('#confirm').hidden = true; closeCat(false); });
+$('#confirm').addEventListener('click', (e) => { if (e.target.id === 'confirm') $('#confirm').hidden = true; });
+
 function selectTool(id, quiet) {
   const t = UI.cat.tools.find((x) => x.id === id);
   if (t.action) {
@@ -2327,7 +2346,7 @@ $('#btnUndo').addEventListener('click', undo);
 $('#btnRedo').addEventListener('click', redo);
 $('#btnSave').addEventListener('click', download);
 $('#sheetOk').addEventListener('click', () => closeCat(true));
-$('#sheetCancel').addEventListener('click', () => closeCat(false));
+$('#sheetCancel').addEventListener('click', () => askClose());
 const lockBtn = $('#btnLockBg');
 function syncLock() { lockBtn.setAttribute('aria-pressed', !!P.lockBg); }
 lockBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2353,7 +2372,8 @@ $('.top').addEventListener('pointerdown', () => setSelected(false));
 window.addEventListener('keydown', (e) => {
   if (e.target.matches('input[type=color], input[type=text], textarea')) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.src && S.selected) { e.preventDefault(); closeCat(true); closeImage(); return; }
-  if (e.key === 'Escape' && UI.cat) { closeCat(false); return; }
+  if (e.key === 'Escape' && !$('#confirm').hidden) { $('#confirm').hidden = true; return; }
+  if (e.key === 'Escape' && UI.cat) { askClose(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (!S.src && S.closed && !e.shiftKey) reopenImage();

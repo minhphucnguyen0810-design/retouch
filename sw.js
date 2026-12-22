@@ -1,5 +1,5 @@
 // Lưu app vào máy để mở nhanh và dùng được khi mất mạng.
-const CACHE = 'retouch-v2';
+const CACHE = 'retouch-v3';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png',
   'js/app.js', 'js/imgops.js', 'js/detect.js', 'js/hairstyles.js',
