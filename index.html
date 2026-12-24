@@ -115,6 +115,7 @@ body.has-image .empty { display: none; }
 .hero .open { background: linear-gradient(135deg, #fff1c4, #e9c068 45%, #b98a2e); color: #3a2706; box-shadow: 0 8px 24px rgba(120, 80, 10, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.7); width: min(100%, 50vh, 520px); margin: 0 auto; }
 .hero .feat { width: min(100%, 50vh, 520px); margin-inline: auto; }
 .hero .feat div { color: #cfe6fb; }
+.hero .note { margin: 12px 0 0; font-size: 11.5px; }
 @media (min-width: 900px) { .hero { width: min(560px, 100%); } }
 .hero .logo { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 20px; background: radial-gradient(circle at 38% 35%, #ffd1dd, var(--accent) 60%, #b8234f); }
 .hero h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
@@ -269,6 +270,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
         Chọn ảnh
       </label>
+      <p class="sub note">App có ghi lại loại máy và giờ vào, giờ ra. Ảnh của bạn không được gửi đi.</p>
       <div class="feat" id="feat"></div>
     </div>
   </div>
@@ -298,5 +300,6 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 </div></div>
 
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/visits.js"></script>
 </body>
 </html>

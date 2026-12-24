@@ -1,8 +1,8 @@
 // Lưu app vào máy để mở nhanh và dùng được khi mất mạng.
-const CACHE = 'retouch-v3';
+const CACHE = 'retouch-v4';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png',
-  'js/app.js', 'js/imgops.js', 'js/detect.js', 'js/hairstyles.js',
+  'js/app.js', 'js/imgops.js', 'js/detect.js', 'js/hairstyles.js', 'js/visits.js', 'js/visits-config.js',
   'vendor/vision_bundle.mjs', 'vendor/vision_wasm_internal.js', 'vendor/vision_wasm_internal.wasm',
   'vendor/face_landmarker.task', 'vendor/pose_landmarker_lite.task', 'vendor/hair_segmenter.tflite', 'vendor/selfie_segmenter.tflite',
 ];
